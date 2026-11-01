@@ -107,7 +107,7 @@ func healthChecks(llmClient *llm.Client, tts bool, stt voice.Transcriber, cal *c
 			}
 			return configured(n > 0, fmt.Sprintf("%d device(s) subscribed", n), "no device subscribed")
 		}},
-		{Name: "Telegram backup", Run: func(context.Context) (bool, string) {
+		{Name: "Telegram", Run: func(context.Context) (bool, string) {
 			return configured(tg.Configured(), "", "not set up")
 		}},
 		{Name: "Web search", Run: func(context.Context) (bool, string) {

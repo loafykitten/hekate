@@ -248,7 +248,7 @@ func TestFireOneOff(t *testing.T) {
 		t.Fatalf("notify = %+v", notes)
 	}
 	pl := f.push.payloads()
-	if len(pl) != 1 || pl[0].Body != "Stretch" || pl[0].Tag != "reminder-"+r.ID || f.push.urg[0] != push.UrgencyHigh {
+	if len(pl) != 1 || pl[0].Body != "Stretch" || pl[0].Tag != "reminder-"+r.ID || !pl[0].Important || f.push.urg[0] != push.UrgencyHigh {
 		t.Errorf("push = %+v %v", pl, f.push.urg)
 	}
 	// Firing twice would be a bug: nothing is due now.

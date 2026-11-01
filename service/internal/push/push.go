@@ -58,6 +58,9 @@ type Payload struct {
 	// NoBackup keeps it off the backup channel when web push reaches no
 	// device: it's only useful tapped in the app, like the evening check-in.
 	NoBackup bool `json:"-"`
+	// Important also sends it to the second channel (Telegram) when web push
+	// did reach a device, like a reminder going off.
+	Important bool `json:"-"`
 }
 
 // Subscription is a browser's PushSubscription.toJSON().
@@ -75,7 +78,7 @@ type Result struct {
 	Sent    int  // accepted by the push service
 	Removed int  // subscriptions the push service said are gone (404/410), now deleted
 	Failed  int  // other errors; the subscription is kept
-	Backup  bool // web push reached no device, and a backup channel (Telegram) took it
+	Backup  bool // the second channel (Telegram) took it: web push reached no device, or it was Important
 }
 
 // Options are the dependencies of a Service.

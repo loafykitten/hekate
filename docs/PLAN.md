@@ -537,6 +537,19 @@ Telegram is the backup:
 
 Built 2026-10-19 (setup in `deploy/README.md`).
 
+Extended 2026-10-31 at the owner's request: Telegram is a second channel, not only a backup.
+
+- Important notifications go there every time, alongside web push: a push marked `Important`
+  (reminders, for now) is sent to Telegram whether or not push reached a device. Anything else
+  still goes only when push reaches none.
+- `telegram_send`, in her everyday conversation and in threads, sends the owner a message to keep
+  ("send me instructions to link my calendar to my iPhone"). "Send me", "text me" and "message me"
+  mean Telegram. She gathers what it needs first, then sends the finished thing, written to stand
+  on its own. She writes Markdown, which becomes Telegram's HTML (headings, lists, bold, italics,
+  code, links). A long message goes as several, and one Telegram refuses to parse goes again as
+  plain text. It's bounded at 12,000 characters a send and 30 sends a day.
+- Still not a chat: a message to the bot gets a pointer to the app.
+
 **Voice off.** A speaker toggle in the dock and in Settings, remembered per device. Off means
 replies arrive as text at reading speed with gestures and expressions but no audio, and the
 service skips speech synthesis for those turns.

@@ -212,10 +212,10 @@ func (s *Service) deliver(ctx context.Context, d due) {
 	}
 	pctx, cancel := context.WithTimeout(ctx, deliverTimout)
 	defer cancel()
-	res, err := s.pusher.Send(pctx, push.Payload{Title: notifyTitle, Body: d.text, URL: "/", Tag: "reminder-" + id}, push.UrgencyHigh)
+	res, err := s.pusher.Send(pctx, push.Payload{Title: notifyTitle, Body: d.text, URL: "/", Tag: "reminder-" + id, Important: true}, push.UrgencyHigh)
 	if err != nil {
 		s.log.Error("cannot send push for reminder", "id", d.id, "error", err)
 		return
 	}
-	s.log.Info("reminder fired", "id", d.id, "push_sent", res.Sent, "push_removed", res.Removed, "push_failed", res.Failed)
+	s.log.Info("reminder fired", "id", d.id, "push_sent", res.Sent, "push_removed", res.Removed, "push_failed", res.Failed, "telegram", res.Backup)
 }

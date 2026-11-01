@@ -1,9 +1,11 @@
-// Package telegram is Hekate's backup channel. When web push reaches none of
-// the owner's devices, the notification goes to their Telegram chat instead;
-// approvals come with Allow and Deny buttons, and replying to one denies it with
-// the reply as the reason. It's for alerts and decisions, not conversation. The
-// bot long-polls the Bot API, so nothing is exposed, and it only ever talks to
-// the owner's chat.
+// Package telegram is Hekate's second channel to the owner's phone. Important
+// notifications (reminders) always go to their Telegram chat as well as web
+// push; any other notification goes there only when web push reaches none of
+// their devices. Approvals come with Allow and Deny buttons, and replying to one
+// denies it with the reply as the reason. Renamon can also send the owner
+// things to keep, when they ask ("send me the steps"), with telegram_send. It's
+// for alerts, decisions and what she sends, not conversation. The bot long-polls
+// the Bot API, so nothing is exposed, and it only ever talks to the owner's chat.
 package telegram
 
 import (
@@ -18,6 +20,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -68,6 +71,9 @@ type Service struct {
 	now     func() time.Time
 	sendFor time.Duration
 	decider Decider
+
+	mu    sync.Mutex
+	sends []time.Time // telegram_send calls in the last day
 }
 
 // New builds the service. Set a Decider before Run for the approval buttons.
@@ -126,7 +132,7 @@ func (s *Service) call(ctx context.Context, method string, params, out any) erro
 		return fmt.Errorf("telegram %s: status %d, unreadable reply", method, resp.StatusCode)
 	}
 	if !env.OK {
-		return fmt.Errorf("telegram %s: %s", method, env.Description)
+		return &apiError{method: method, description: env.Description}
 	}
 	if out != nil {
 		if err := json.Unmarshal(env.Result, out); err != nil {
@@ -135,6 +141,11 @@ func (s *Service) call(ctx context.Context, method string, params, out any) erro
 	}
 	return nil
 }
+
+// apiError is Telegram refusing a call, as opposed to not reaching it.
+type apiError struct{ method, description string }
+
+func (e *apiError) Error() string { return "telegram " + e.method + ": " + e.description }
 
 type button struct {
 	Text string `json:"text"`
@@ -192,9 +203,9 @@ type Pusher interface {
 }
 
 // Fallback wraps a pusher: when a push reaches no device (none subscribed, or
-// every send failed), the notification goes to Telegram instead. An approval's
-// push (tag "approval-<id>") arrives with its buttons. One marked NoBackup
-// isn't sent.
+// every send failed), the notification goes to Telegram instead, and one
+// marked Important goes there either way. An approval's push (tag
+// "approval-<id>") arrives with its buttons. One marked NoBackup isn't sent.
 func (s *Service) Fallback(p Pusher) Pusher { return fallback{p, s} }
 
 type fallback struct {
@@ -204,7 +215,8 @@ type fallback struct {
 
 func (f fallback) Send(ctx context.Context, p push.Payload, urgency push.Urgency) (push.Result, error) {
 	res, err := f.push.Send(ctx, p, urgency)
-	if !f.tg.Configured() || p.NoBackup || (err == nil && res.Sent > 0) {
+	reached := err == nil && res.Sent > 0
+	if !f.tg.Configured() || p.NoBackup || (reached && !p.Important) {
 		return res, err
 	}
 	var approvalID int64
@@ -217,7 +229,7 @@ func (f fallback) Send(ctx context.Context, p push.Payload, urgency push.Urgency
 	}
 	// Sent even if the caller is giving up, but never longer than a send takes.
 	if terr := f.tg.Send(context.WithoutCancel(ctx), text, approvalID); terr != nil {
-		f.tg.log.Error("cannot send the telegram backup", "error", terr)
+		f.tg.log.Error("cannot send the notification to telegram", "error", terr)
 	} else {
 		res.Backup = true
 	}
@@ -329,7 +341,7 @@ func (s *Service) handle(ctx context.Context, u update) {
 				return
 			}
 		}
-		s.say(ctx, "I only carry alerts and decisions here. Talk to Renamon in the app.", m.MessageID)
+		s.say(ctx, "I only carry alerts, decisions and what Renamon sends you here. Talk to her in the app.", m.MessageID)
 	}
 }
 

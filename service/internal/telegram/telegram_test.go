@@ -25,11 +25,12 @@ const (
 
 // fakeBot is the Bot API: it records every call and hands out queued updates.
 type fakeBot struct {
-	mu      sync.Mutex
-	calls   []call
-	updates []update
-	nextID  int64
-	srv     *httptest.Server
+	mu         sync.Mutex
+	refuseHTML bool // answer formatted messages the way Telegram answers bad HTML
+	calls      []call
+	updates    []update
+	nextID     int64
+	srv        *httptest.Server
 }
 
 type call struct {
@@ -52,6 +53,10 @@ func newFakeBot(t *testing.T) *fakeBot {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.calls = append(b.calls, call{method, params})
+		if b.refuseHTML && params["parse_mode"] != nil {
+			_, _ = io.WriteString(w, `{"ok":false,"description":"Bad Request: can't parse entities"}`)
+			return
+		}
 		var result any = true
 		switch method {
 		case "sendMessage":
@@ -140,6 +145,17 @@ func TestFallbackOnlyWhenPushReachesNoDevice(t *testing.T) {
 	if len(sent) != 1 || sent[0].params["text"] != "Reminder\nStretch" || sent[0].params["chat_id"] != float64(owner) || sent[0].params["reply_markup"] != nil {
 		t.Errorf("sent = %+v", sent)
 	}
+	// An important one goes to Telegram even though push reached a device.
+	if res, err := reached.Send(t.Context(), push.Payload{Title: "Reminder", Body: "Take meds", Important: true}, push.UrgencyHigh); err != nil || !res.Backup || res.Sent != 1 {
+		t.Fatalf("important = %+v %v", res, err)
+	}
+	if sent := b.sent("sendMessage"); len(sent) != 2 || sent[1].params["text"] != "Reminder\nTake meds" {
+		t.Errorf("sent = %+v", sent)
+	}
+	// NoBackup still wins.
+	if res, _ := missed.Send(t.Context(), push.Payload{Title: "x", Important: true, NoBackup: true}, push.UrgencyNormal); res.Backup || len(b.sent("sendMessage")) != 2 {
+		t.Error("a NoBackup notification went to Telegram")
+	}
 }
 
 func TestApprovalButtons(t *testing.T) {
@@ -215,7 +231,7 @@ func TestReplyDeniesWithReason(t *testing.T) {
 	// A message that isn't a reply to an approval gets a pointer to the app.
 	s.handle(t.Context(), reply(owner, 12345, "hi"))
 	last := b.sent("sendMessage")
-	if !strings.Contains(last[len(last)-1].params["text"].(string), "Talk to Renamon in the app") {
+	if !strings.Contains(last[len(last)-1].params["text"].(string), "Talk to her in the app") {
 		t.Errorf("last = %+v", last[len(last)-1])
 	}
 	d.err = approvals.ErrNotPending

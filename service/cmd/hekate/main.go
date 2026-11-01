@@ -114,8 +114,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("build push: %w", err)
 	}
-	// Telegram is the backup channel: a notification that web push can't get to
-	// any device goes there instead. Its approval buttons are wired up below.
+	// Telegram is the second channel: reminders always go there too, any other
+	// notification web push can't get to a device goes there instead, and she
+	// sends things there when asked. Its approval buttons are wired up below.
 	tg := telegram.New(telegram.Options{Token: cfg.TelegramBotToken.Reveal(), ChatID: cfg.TelegramChatID, Store: db, Logger: logger.Logger})
 	notifier := tg.Fallback(pushSvc)
 	remSvc, err := reminders.New(reminders.Options{Store: db, Location: cfg.Location, Events: hub, Push: notifier, Logger: logger.Logger})
@@ -135,7 +136,7 @@ func run() error {
 	}
 	tg.SetDecider(approvalSvc)
 
-	toolList := slices.Concat(taskSvc.Tools(), remSvc.Tools(), memSvc.Tools())
+	toolList := slices.Concat(taskSvc.Tools(), remSvc.Tools(), memSvc.Tools(), tg.Tools())
 	sources := []agent.Source{
 		{Name: "What you know about {{tamer}}", Source: memSvc},
 		{Name: "Approvals", Source: approvalSvc},
@@ -222,7 +223,7 @@ func run() error {
 
 	// Threads: conversations of their own for longer work, in writing, with work
 	// tools (web, the lab) and what she knows about the owner.
-	threadTools := webSvc.Tools()
+	threadTools := slices.Concat(webSvc.Tools(), tg.Tools())
 	threadContext := []agent.Source{{Name: "What you know about {{tamer}}", Source: memSvc}}
 	labName := ""
 	// A second model reviews her lab work in threads, once the lab has its reviewer account.

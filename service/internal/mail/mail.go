@@ -143,6 +143,8 @@ type Options struct {
 	Model config.Model
 	// Approvals gates trashing, unsubscribing, bulk changes and new rules. Required when accounts are set.
 	Approvals Approvals
+	Calendar  ScheduleCalendar
+	Telegram  ScheduleMessenger
 	// OwnerName is how tool results name the owner, e.g. "Rika". Default "the owner".
 	OwnerName string
 	// Location is the zone times are shown to the model in. Default local time.
@@ -172,6 +174,8 @@ type Service struct {
 	llm       Chat
 	model     config.Model
 	appr      Approvals
+	calendar  ScheduleCalendar
+	telegram  ScheduleMessenger
 	owner     string
 	loc       *time.Location
 	interval  time.Duration
@@ -195,7 +199,7 @@ func New(o Options) (*Service, error) {
 		return nil, errors.New("mail: Approvals is required when accounts are configured")
 	}
 	s := &Service{
-		db: o.Store.DB(), store: o.Store, llm: o.LLM, model: o.Model, appr: o.Approvals,
+		db: o.Store.DB(), store: o.Store, llm: o.LLM, model: o.Model, appr: o.Approvals, calendar: o.Calendar, telegram: o.Telegram,
 		owner: o.OwnerName, loc: o.Location, interval: o.Interval, log: o.Logger, onChange: o.OnChange,
 		now: o.Now, http: o.HTTPClient, dial: o.Dial, lookupTXT: o.LookupTXT,
 		byName: map[string]*account{}, opTimeout: opTimeout,
@@ -235,7 +239,7 @@ func New(o Options) (*Service, error) {
 	}
 	if s.appr != nil {
 		for kind, exec := range map[string]approvals.Executor{
-			KindTrash: s.execTrash, KindUnsubscribe: s.execUnsubscribe, KindBulk: s.execBulk, KindRuleCreate: s.execRuleCreate,
+			KindSchedule: s.execSchedule, KindTrash: s.execTrash, KindUnsubscribe: s.execUnsubscribe, KindBulk: s.execBulk, KindRuleCreate: s.execRuleCreate,
 		} {
 			if err := s.appr.Register(kind, exec); err != nil {
 				return nil, fmt.Errorf("mail: %w", err)

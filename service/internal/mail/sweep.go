@@ -54,6 +54,11 @@ func (s *Service) Sweep(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	if s.schedulingEnabled() {
+		if err := s.sendSchedules(ctx); err != nil {
+			s.log.Warn("calendar prompts delayed", "error", err)
+		}
+	}
 	if err := s.pruneLeft(ctx); err != nil {
 		s.log.Warn("mail cache cleanup failed", "error", err)
 	}
@@ -320,6 +325,7 @@ type pending struct {
 	listID   string
 	unsub    bool
 	snippet  string
+	date     string
 }
 
 // classifyPending classifies the account's unclassified recent inbox mail in
@@ -328,7 +334,7 @@ func (s *Service) classifyPending(ctx context.Context, a *account) (int, error) 
 	if s.llm == nil || !s.llm.Configured() {
 		return 0, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, uid, uidvalidity, from_name, from_addr, subject, list_id, unsub_url <> ''
+	rows, err := s.db.QueryContext(ctx, `SELECT id, uid, uidvalidity, from_name, from_addr, subject, list_id, date, unsub_url <> ''
 		FROM mail_messages WHERE account = ? AND folder = 'INBOX' AND gone = 0 AND classified_at IS NULL
 		AND classify_attempts < ? AND date >= ? ORDER BY date DESC LIMIT ?`,
 		a.cfg.Name, classifyTries, stamp(s.now().AddDate(0, 0, -classifyDays)), classifyPerSweep)
@@ -338,7 +344,7 @@ func (s *Service) classifyPending(ctx context.Context, a *account) (int, error) 
 	var todo []pending
 	for rows.Next() {
 		var p pending
-		if err := rows.Scan(&p.id, &p.uid, &p.validity, &p.fromName, &p.fromAddr, &p.subject, &p.listID, &p.unsub); err != nil {
+		if err := rows.Scan(&p.id, &p.uid, &p.validity, &p.fromName, &p.fromAddr, &p.subject, &p.listID, &p.date, &p.unsub); err != nil {
 			_ = rows.Close()
 			return 0, fmt.Errorf("find unclassified mail: %w", err)
 		}
@@ -369,6 +375,11 @@ func (s *Service) classifyPending(ctx context.Context, a *account) (int, error) 
 					return done, fmt.Errorf("update mail: %w", err)
 				}
 				continue
+			}
+			if v.event != nil && s.schedulingEnabled() {
+				if err := s.proposeSchedule(ctx, p, *v.event); err != nil {
+					return done, fmt.Errorf("propose calendar entry: %w", err)
+				}
 			}
 			if _, err := s.db.ExecContext(ctx, `UPDATE mail_messages SET category = ?, gist = ?, classified_at = ? WHERE id = ?`,
 				v.category, v.gist, stamp(s.now()), p.id); err != nil {

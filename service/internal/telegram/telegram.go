@@ -170,6 +170,15 @@ func clip(s string) string {
 // Send messages the owner. With an approval id the message carries Allow and
 // Deny buttons, and a reply to it denies the approval with the reply as reason.
 func (s *Service) Send(ctx context.Context, text string, approvalID int64) error {
+	return s.sendButtons(ctx, text, approvalID, "Allow", "Deny")
+}
+
+// AskSchedule goes directly to Telegram even if web push is available.
+func (s *Service) AskSchedule(ctx context.Context, text string, id int64) error {
+	return s.sendButtons(ctx, text, id, "Yes", "No")
+}
+
+func (s *Service) sendButtons(ctx context.Context, text string, approvalID int64, yes, no string) error {
 	if !s.Configured() {
 		return errors.New("telegram is not configured")
 	}
@@ -177,10 +186,12 @@ func (s *Service) Send(ctx context.Context, text string, approvalID int64) error
 	defer cancel()
 	params := map[string]any{"chat_id": s.chat, "text": clip(text)}
 	if approvalID > 0 {
+		// Approval text can contain untrusted email content.
+		params["link_preview_options"] = map[string]bool{"is_disabled": true}
 		id := strconv.FormatInt(approvalID, 10)
 		params["reply_markup"] = keyboard{Rows: [][]button{{
-			{Text: "Allow", Data: "approval:" + id + ":once"},
-			{Text: "Deny", Data: "approval:" + id + ":deny"},
+			{Text: yes, Data: "approval:" + id + ":once"},
+			{Text: no, Data: "approval:" + id + ":deny"},
 		}}}
 		params["text"] = clip(text) + "\n\nReply to this message to deny it with a reason."
 	}

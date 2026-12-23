@@ -169,7 +169,7 @@ func run() error {
 	})
 	mailSvc, err := mail.New(mail.Options{
 		Store: db, Accounts: cfg.MailAccounts, Interval: cfg.MailSweep,
-		LLM: llmClient, Model: cfg.ModelBulk, Approvals: approvalSvc,
+		LLM: llmClient, Model: cfg.ModelBulk, Approvals: approvalSvc, Calendar: calSvc, Telegram: tg,
 		OwnerName: cfg.TamerName, Location: cfg.Location, Logger: logger.Logger, OnChange: invalidate,
 	})
 	if err != nil {

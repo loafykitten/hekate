@@ -38,19 +38,24 @@ When an email could be important or a routine notification, choose important.`
 type verdict struct {
 	category string
 	gist     string
+	event    *candidate
 }
 
 // classify asks the bulk model about one batch. It returns only the verdicts
 // that are valid; the caller counts the rest as failed attempts. An error means
 // the model could not be reached, which is nobody's fault but the network's.
 func (s *Service) classify(ctx context.Context, batch []pending) (map[int64]verdict, error) {
+	prompt := classifyPrompt
+	if s.schedulingEnabled() {
+		prompt += fmt.Sprintf(schedulePrompt, s.now().In(s.loc).Format(time.RFC3339), s.loc.String())
+	}
 	ctx, cancel := context.WithTimeout(ctx, classifyTimeout)
 	defer cancel()
 	text, res, err := s.llm.Complete(ctx, llm.Request{
 		Model:  s.model.Name,
 		Effort: s.model.Effort,
 		Messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: classifyPrompt},
+			{Role: llm.RoleSystem, Content: prompt},
 			{Role: llm.RoleUser, Content: classifyInput(batch)},
 		},
 		MaxTokens: 4000,
@@ -79,6 +84,9 @@ func classifyInput(batch []pending) string {
 	fmt.Fprintf(&sb, "<untrusted_email boundary=%q>\n", nonce)
 	for _, p := range batch {
 		fmt.Fprintf(&sb, "[email id=%d]\nFrom: %s <%s>\nSubject: %s\n", p.id, oneLine(p.fromName, 100), oneLine(p.fromAddr, 120), oneLine(p.subject, 200))
+		if p.date != "" {
+			fmt.Fprintf(&sb, "Sent (UTC): %s\n", p.date)
+		}
 		if p.listID != "" {
 			fmt.Fprintf(&sb, "List-Id: %s\n", oneLine(p.listID, 120))
 		}
@@ -109,9 +117,10 @@ func parseVerdicts(text string, ids map[int64]bool) map[int64]verdict {
 	}
 	for _, raw := range items {
 		var it struct {
-			ID       agent.ID `json:"id"`
-			Category string   `json:"category"`
-			Gist     string   `json:"gist"`
+			Event    json.RawMessage `json:"event"`
+			ID       agent.ID        `json:"id"`
+			Category string          `json:"category"`
+			Gist     string          `json:"gist"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
 			continue
@@ -125,7 +134,12 @@ func parseVerdicts(text string, ids map[int64]bool) map[int64]verdict {
 		if _, dup := out[id]; dup {
 			continue
 		}
-		out[id] = verdict{category: cat, gist: gist}
+		v := verdict{category: cat, gist: gist}
+		var event candidate
+		if cat != CategoryPromo && cat != CategoryNewsletter && json.Unmarshal(it.Event, &event) == nil && event.Start != "" {
+			v.event = &event
+		}
+		out[id] = v
 	}
 	return out
 }

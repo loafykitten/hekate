@@ -21,7 +21,7 @@ func TestParseVerdicts(t *testing.T) {
 		`"junk"`,
 	}, ",") + "]\n```\nHope that helps."
 	got := parseVerdicts(text, ids)
-	want := map[int64]verdict{1: {"newsletter", "Weekly digest"}, 2: {"needs_reply", "Asks about Friday"}}
+	want := map[int64]verdict{1: {category: "newsletter", gist: "Weekly digest"}, 2: {category: "needs_reply", gist: "Asks about Friday"}}
 	if len(got) != len(want) || got[1] != want[1] || got[2] != want[2] {
 		t.Errorf("verdicts = %+v, want %+v", got, want)
 	}
